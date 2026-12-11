@@ -27,7 +27,7 @@ from server.settings import Settings  # noqa: E402
 from server.stores import StoreManager  # noqa: E402
 from sodamem.llm.testing import ScriptedProvider
 from sodamem.memory.ingest.extractor import FactEventExtractorV2
-from mcp_server.config import McpConfigError, load_settings, resolve_user_id  # noqa: E402
+from mcp_server.config import McpConfigError, build_backend, load_settings, resolve_user_id  # noqa: E402
 from mcp_server.backend import LocalBackend  # noqa: E402
 from mcp_server.main import build_server  # noqa: E402
 
@@ -382,6 +382,12 @@ async def test_delete_cross_user_id_is_refused(tmp_path, monkeypatch):
 # --------------------------------------------------------------------------
 # mcp_server.config
 # --------------------------------------------------------------------------
+
+def test_mcp_reports_a_malformed_api_url_at_startup(monkeypatch):
+    monkeypatch.setenv("SODAMEM_API_URL", "http://127.0.0.1:notaport")
+    with pytest.raises(McpConfigError, match="Unset SODAMEM_API_URL to use local mode"):
+        build_backend()
+
 
 def test_load_settings_requires_data_root_env(monkeypatch):
     monkeypatch.delenv("SODAMEM_DATA_ROOT", raising=False)

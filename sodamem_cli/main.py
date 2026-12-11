@@ -17,7 +17,7 @@ import sys
 from pathlib import Path
 
 from . import daemon, install as install_mod
-from .http import Client, ServiceError
+from .http import Client, InvalidApiUrl, ServiceError
 from .hooks import EMITTERS, HOOK_CLIENTS, parse_event, recall, retain
 from .project import project_id as derive_project_id
 from .project import repo_root
@@ -193,15 +193,15 @@ def cmd_hook(args) -> int:
 
     event = parse_event(payload, args.client, args.project_id)
     user_id = args.user_id or install_mod.default_user_id()
-    client = Client(args.api_url or None, args.api_key or None,
-                    timeout=6.0 if args.action == "recall" else 30.0)
     try:
+        client = Client(args.api_url or None, args.api_key or None,
+                        timeout=6.0 if args.action == "recall" else 30.0)
         if args.action == "recall":
             emit = EMITTERS[HOOK_CLIENTS[args.client].emit]
             emit(recall(event, client, user_id))
         else:
             retain(event, client, user_id)
-    except ServiceError as exc:
+    except (InvalidApiUrl, ServiceError) as exc:
         print(f"sodamem: {exc}", file=sys.stderr)
     except Exception as exc:  # noqa: BLE001
         print(f"sodamem: hook error ({type(exc).__name__}: {exc})", file=sys.stderr)
@@ -222,7 +222,11 @@ COMMANDS = {
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    return COMMANDS[args.command](args)
+    try:
+        return COMMANDS[args.command](args)
+    except InvalidApiUrl as exc:
+        print(f"sodamem: {exc}", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":

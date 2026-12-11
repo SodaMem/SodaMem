@@ -30,7 +30,7 @@ from contextlib import contextmanager
 import pytest
 
 from sodamem_cli import daemon
-from sodamem_cli.http import Client, ServiceError
+from sodamem_cli.http import Client, InvalidApiUrl, ServiceError
 from ._service import free_port
 
 
@@ -208,16 +208,13 @@ def test_programming_errors_are_not_swallowed(monkeypatch):
 # --- the one `HTTPException` that is NOT "the service did not answer" -------
 
 def test_a_malformed_url_is_not_dressed_up_as_an_unreachable_service():
-    """`InvalidURL` is an `HTTPException`, so the new branch would have caught
-    it and told the user to run `sodamem daemon ensure` — a remedy that cannot
-    fix a typo in `SODAMEM_API_URL`.
+    """Reject bad configuration before opening an HTTP connection."""
+    with pytest.raises(InvalidApiUrl, match="SODAMEM_API_URL"):
+        Client("http://127.0.0.1:notaport")
 
-    It is also not a response-phase failure at all: it comes out of
-    `HTTPConnection.__init__`, before there is a socket. And a friendlier
-    message would not help, because `ensure()` goes on to call `_split()`,
-    where the same URL raises `ValueError: Port could not be cast to integer
-    value` regardless. So the behaviour is pinned to exactly what it was
-    before this change: the config error stays a config error.
-    """
-    with pytest.raises(http.client.InvalidURL):
-        Client("http://127.0.0.1:notaport", timeout=2.0).health()
+
+def test_api_base_keeps_a_valid_path_and_ipv6_host():
+    client = Client("https://[::1]:8443/memory/")
+    assert client.base_url == "https://[::1]:8443/memory"
+    assert daemon._split(client.base_url) == ("::1", 8443)
+    assert daemon._split("http://127.0.0.1") == ("127.0.0.1", 8000)
