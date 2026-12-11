@@ -18,6 +18,7 @@ recall are exercised through real HTTP with no LLM and no network.
 """
 from __future__ import annotations
 
+import io
 import json
 import subprocess
 import sys
@@ -38,6 +39,31 @@ from sodamem_cli.targets import TARGETS  # noqa: E402
 from ._service import free_port, reset_server_singletons, running_service  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent
+
+
+@pytest.mark.parametrize("action", ["status", "ensure"])
+@pytest.mark.parametrize("url", ["http://127.0.0.1:notaport", "127.0.0.1:8000"])
+def test_daemon_reports_a_malformed_api_url(monkeypatch, capsys, action, url):
+    monkeypatch.setenv("SODAMEM_API_URL", url)
+
+    def unexpected_start(*_):
+        pytest.fail("invalid configuration must not start the daemon")
+
+    monkeypatch.setattr("sodamem_cli.daemon._serve_command", unexpected_start)
+    assert main(["daemon", action]) == 1
+    message = capsys.readouterr().err
+    assert "SODAMEM_API_URL" in message
+    assert url in message
+    assert "Traceback" not in message
+
+
+def test_hook_reports_bad_api_url_without_aborting_the_host(monkeypatch, capsys):
+    monkeypatch.setenv("SODAMEM_API_URL", "http://127.0.0.1:notaport")
+    monkeypatch.setattr(sys, "stdin", io.StringIO("{}"))
+    assert main(["hook", "recall", "--user-id", "fixture"]) == 0
+    message = capsys.readouterr().err
+    assert "SODAMEM_API_URL" in message
+    assert "Traceback" not in message
 
 
 def _git(cwd: Path, *args: str) -> None:

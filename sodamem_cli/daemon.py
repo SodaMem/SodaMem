@@ -24,7 +24,7 @@ import time
 from importlib.util import find_spec
 from pathlib import Path
 
-from .http import DEFAULT_URL, Client, ServiceError
+from .http import DEFAULT_URL, Client, ServiceError, parse_api_url
 
 
 def state_dir() -> Path:
@@ -210,6 +210,5 @@ def _serve_command(host: str, port: int) -> list[str]:
 
 
 def _split(url: str) -> tuple[str, int]:
-    from urllib.parse import urlparse
-    parsed = urlparse(url if "//" in url else f"http://{url}")
+    parsed = parse_api_url(url)
     return parsed.hostname or "127.0.0.1", parsed.port or 8000

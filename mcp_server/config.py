@@ -27,6 +27,7 @@ from __future__ import annotations
 import os
 
 from server.settings import Settings
+from sodamem_cli.http import InvalidApiUrl, parse_api_url
 
 
 class McpConfigError(RuntimeError):
@@ -96,6 +97,10 @@ def build_backend():
 
     url = remote_url()
     if url:
+        try:
+            url = parse_api_url(url).geturl().rstrip("/")
+        except InvalidApiUrl as exc:
+            raise McpConfigError(f"{exc} Unset SODAMEM_API_URL to use local mode.") from None
         return RemoteBackend(url, os.environ.get("SODAMEM_API_KEY", "").strip())
     return LocalBackend(load_settings())
 

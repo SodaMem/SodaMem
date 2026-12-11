@@ -26,11 +26,37 @@ class ServiceError(RuntimeError):
     """The service was reached and refused, or could not be reached at all."""
 
 
+class InvalidApiUrl(ValueError):
+    """The configured API base URL cannot be used to make requests."""
+
+
+def parse_api_url(value: str) -> urllib.parse.SplitResult:
+    """Validate the shared CLI and MCP base URL before any service call."""
+    try:
+        parts = urllib.parse.urlsplit(value)
+        _ = parts.port  # urllib defers validation of the port until it is read.
+        if (parts.scheme not in {"http", "https"} or not parts.hostname
+                or parts.username is not None or parts.query or parts.fragment
+                or any(c.isspace() or ord(c) < 32 or ord(c) == 127 for c in value)):
+            raise ValueError
+    except ValueError:
+        # Do not echo credentials, tokens in query strings, or paths into logs.
+        scheme, delimiter, rest = value.partition("://")
+        authority = (rest if delimiter else scheme).split("/", 1)[0]
+        authority = authority.split("?", 1)[0].split("#", 1)[0].rsplit("@", 1)[-1]
+        shown = (scheme + delimiter + authority) if scheme.lower() in {"http", "https"} else authority
+        raise InvalidApiUrl(
+            f"Invalid SodaMem API URL {shown[:160]!r}: set SODAMEM_API_URL "
+            "to an HTTP(S) URL, for example http://127.0.0.1:8000."
+        ) from None
+    return parts
+
+
 class Client:
     def __init__(self, base_url: str | None = None, api_key: str | None = None,
                  timeout: float = 10.0) -> None:
-        self.base_url = (base_url or os.environ.get("SODAMEM_API_URL")
-                         or DEFAULT_URL).rstrip("/")
+        configured = base_url or os.environ.get("SODAMEM_API_URL") or DEFAULT_URL
+        self.base_url = parse_api_url(configured).geturl().rstrip("/")
         self.api_key = api_key if api_key is not None else os.environ.get(
             "SODAMEM_API_KEY", "")
         self.timeout = timeout
@@ -60,22 +86,7 @@ class Client:
                 f"{exc.reason}. Run `sodamem daemon ensure` to start one."
             ) from exc
         except http.client.InvalidURL:
-            # Carved out of the branch below, which would otherwise catch it as
-            # an `HTTPException` and answer it with "run `sodamem daemon
-            # ensure`" — a remedy that cannot possibly work, because the URL
-            # itself is malformed. It is not even a response-phase failure:
-            # it comes out of `HTTPConnection.__init__` -> `_get_hostport`,
-            # before a socket exists.
-            #
-            # A friendlier message here would be a lie of a different kind.
-            # Measured: `status()` would return a tidy sentence and then
-            # `ensure()` would die three lines later in `_split()` with
-            # `ValueError: Port could not be cast to integer value` — a WORSE
-            # traceback than the `InvalidURL` the user gets today, since it no
-            # longer names the URL as the problem. Nothing `call()` can do
-            # fixes that; it needs `_split()`, which this change does not
-            # touch. So leave the behaviour exactly as it was and let the
-            # config error stay a config error.
+            # Invalid request URLs are not evidence that the daemon is down.
             raise
         except (ConnectionError, TimeoutError, http.client.HTTPException) as exc:
             # The two branches above only cover the CONNECT phase: urllib's
